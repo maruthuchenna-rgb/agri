@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cooperative Farmer Dashboard – Soil Sensors &amp; Telemetry | Stackly</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="preload" as="image" href="./logo.webp" type="image/webp">
+
+  <!-- ╔══════════════════════════════════════════════╗
+       ║  DASHBOARD NAV — defined in <head> so it    ║
+       ║  is ALWAYS available before any click fires  ║
+       ╚══════════════════════════════════════════════╝ -->
+  <script>
+    function dbSwitchPage(id) {
+      /* hide all pages */
+      var pages = document.getElementsByClassName('db-page');
+      for (var i = 0; i < pages.length; i++) {
+        pages[i].classList.remove('active');
+      }
+      /* deactivate all menu items */
+      var items = document.getElementsByClassName('db-menu-item');
+      for (var j = 0; j < items.length; j++) {
+        items[j].classList.remove('active');
+      }
+      /* show the chosen page */
+      var target = document.getElementById(id);
+      if (target) {
+        target.classList.add('active');
+        /* Instantly reveal all panels inside this page so they aren't hidden by IntersectionObserver's opacity:0 */
+        var reveals = target.querySelectorAll('.reveal');
+        for (var k = 0; k < reveals.length; k++) {
+          reveals[k].classList.add('visible');
+        }
+      }
+      /* activate matching menu item */
+      var chosen = document.querySelector('[data-target="' + id + '"]');
+      if (chosen) chosen.classList.add('active');
+      /* close sidebar on mobile */
+      var sb = document.getElementById('dbSidebar');
+      var ov = document.getElementById('sidebarOverlay');
+      if (sb) sb.classList.remove('open');
+      if (ov) ov.classList.remove('show');
+      /* update toggle button text if present */
+      var btn = document.getElementById('sidebarToggle');
+      if (btn) btn.textContent = '☰';
+      
+      /* Scroll main area back to top so user starts at the top of the new page */
+      var mainArea = document.querySelector('.db-main');
+      if (mainArea) mainArea.scrollTop = 0;
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      
+      return false;   /* prevent any residual anchor action */
+    }
+  </script>
+
+  <style>
+    /* ── Page visibility ── */
+    .db-page { display: none !important; }
+    .db-page.active { display: block !important; }
+
+    /* ── Sidebar overlay ── */
+    .db-sidebar-overlay {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.55);
+      z-index: 9997;
+    }
+    .db-sidebar-overlay.show { display: block; }
+
+    /* ── Hamburger FAB (mobile only) ── */
+    .db-mobile-trigger {
+      display: none;
+      position: fixed;
+      bottom: 24px; right: 24px;
+      z-index: 9999;
+      width: 54px; height: 54px;
+      border-radius: 50%;
+      background: #2d7a36;
+      color: #fff; border: none;
+      font-size: 1.5rem;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+      align-items: center; justify-content: center;
+      cursor: pointer; transition: background 0.2s;
+    }
+    .db-mobile-trigger:hover { background: #255e2c; }
+
+    /* ── Sidebar nav links ── */
+    .db-menu-item a {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      color: rgba(255,255,255,0.75);
+      text-decoration: none;
+      padding: 12px 18px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.98rem;
+      transition: all 0.25s ease;
+      cursor: pointer;
+      -webkit-tap-highlight-color: rgba(255,255,255,0.1);
+    }
+    .db-menu-item a:hover,
+    .db-menu-item.active a {
+      color: #fff;
+      background: rgba(255,255,255,0.12);
+    }
+    .db-menu-item.active a {
+      border-left: 4px solid #f5a623;
+    }
+
+    /* ── Mobile layout ── */
+    @media (max-width: 768px) {
+      .dashboard-container { display: block !important; }
+      .db-sidebar {
+        position: fixed !important;
+        top: 0; bottom: 0; left: 0;
+        width: 275px !important;
+        height: 100vh;
+        z-index: 9998 !important;
+        transform: translateX(-100%);
+        transition: transform 0.3s ease;
+        overflow-y: auto;
+      }
+      .db-sidebar.open { transform: translateX(0) !important; }
+      .db-main { margin-left: 0 !important; padding: 14px !important; }
+      .db-metrics-grid { grid-template-columns: 1fr 1fr !important; gap: 12px !important; }
+      .db-metric-card  { padding: 16px 14px !important; }
+      .db-metric-val   { font-size: 1.6rem !important; }
+      .db-metric-header{ font-size: 0.78rem !important; }
+      .db-row   { grid-template-columns: 1fr !important; gap: 14px !important; }
+      .db-panel { padding: 16px !important; }
+      .db-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .db-table { min-width: 720px; font-size: 0.82rem; }
+      .db-table th, .db-table td { padding: 10px 8px !important; }
+      .db-greeting h2 { font-size: 1.25rem !important; }
+      .db-greeting p  { font-size: 0.85rem !important; }
+      .db-mobile-trigger { display: flex; }
+    }
+    @media (min-width: 769px) {
+      .db-mobile-trigger  { display: none !important; }
+      .db-sidebar-overlay { display: none !important; }
+    }
+  </style>
+</head>
+<body class="page-about">
+
+  <div class="cursor-dot"  id="cursorDot"></div>
+  <div class="cursor-ring" id="cursorRing"></div>
+
+  <div id="loader">
+    <div class="loader-leaf"></div>
+    <div class="loader-text"><img src="./logo1.webp" alt="Logo" style="height:60px;width:auto;"></div>
+  </div>
+
+  <!-- Overlay + FAB -->
+  <div class="db-sidebar-overlay" id="sidebarOverlay"></div>
+  <button class="db-mobile-trigger" id="sidebarToggle" aria-label="Open menu">☰</button>
+
+  <div class="dashboard-container">
+
+    <!-- ══════════════ SIDEBAR ══════════════ -->
+    <aside class="db-sidebar" id="dbSidebar">
+      <a href="./index.html" class="db-logo">
+        <img src="./logo1.webp" alt="Logo" style="height:40px;width:auto;object-fit:contain;">
+      </a>
+
+      <ul class="db-menu">
+        <li class="db-menu-item active" data-target="farmer-overview">
+          <a href="#">📊 Overview</a>
+        </li>
+        <li class="db-menu-item" data-target="farmer-soil">
+          <a href="#">🧪 Soil Sensors</a>
+        </li>
+        <li class="db-menu-item" data-target="farmer-crops">
+          <a href="#">🌾 Crop Cycles</a>
+        </li>
+        <li class="db-menu-item" data-target="farmer-journal">
+          <a href="#">📰 Farm Journal</a>
+        </li>
+        <li class="db-menu-item" data-target="farmer-support">
+          <a href="#">📞 Support Help</a>
+        </li>
+        <li class="db-menu-item db-menu-logout">
+          <a href="./index.html" style="color:#fca5a5;">🔓 Log Out</a>
+        </li>
+      </ul>
+    </aside>
+
+    <!-- ══════════════ MAIN CONTENT ══════════════ -->
+    <main class="db-main">
+
+      <!-- ════ PAGE: Overview ════ -->
+      <section class="db-page active" id="farmer-overview">
+        <header class="db-header">
+          <div class="db-greeting">
+            <h2>Welcome Back, <span id="greetingName">Farmer</span></h2>
+            <p>Here is the live soil chemistry and harvest overview for Green Valley Farm (Zone B).</p>
+          </div>
+          <div class="db-user-profile" id="farmerProfile">
+            <img src="./images/photo-1494790108377-be9c29b29330.webp" alt="Avatar" class="db-avatar">
+            <div style="color:var(--text-dark);">
+              <div id="profileName"  style="font-weight:700;font-size:0.95rem;"></div>
+              <div id="profileEmail" style="font-size:0.8rem;opacity:0.85;"></div>
+            </div>
+          </div>
+        </header>
+
+        <!-- Metrics -->
+        <div class="db-metrics-grid" style="padding:0;margin-bottom:40px;">
+          <div class="db-metric-card glass-card reveal">
+            <div class="db-metric-header"><span>Land Area</span><span>🚜</span></div>
+            <div class="db-metric-val">250</div>
+            <div class="db-metric-sub">Acres under cultivation</div>
+          </div>
+          <div class="db-metric-card glass-card reveal" style="transition-delay:0.1s;">
+            <div class="db-metric-header"><span>Avg Moisture</span><span>💧</span></div>
+            <div class="db-metric-val">42.8%</div>
+            <div class="db-metric-sub">Status: Stable (Optimal)</div>
+          </div>
+          <div class="db-metric-card glass-card reveal" style="transition-delay:0.2s;">
+            <div class="db-metric-header"><span>Active Crops</span><span>🌱</span></div>
+            <div class="db-metric-val">6</div>
+            <div class="db-metric-sub">Varieties yielding healthy</div>
+          </div>
+          <div class="db-metric-card glass-card reveal" style="transition-delay:0.3s;">
+            <div class="db-metric-header"><span>Est. Yield</span><span>💰</span></div>
+            <div class="db-metric-val">12,400</div>
+            <div class="db-metric-sub">Forecasted Tons (Season 2)</div>
+          </div>
+        </div>
+
+        <!-- Chart + Alerts -->
+        <div class="db-row">
+          <div class="db-panel glass-card reveal">
+            <h3 class="db-panel-title">Weekly Soil Telemetry</h3>
+            <div style="position:relative;height:260px;">
+              <canvas id="soilTelemetryChart"></canvas>
+            </div>
+            <div style="display:flex;justify-content:center;gap:20px;margin-top:16px;font-size:0.85rem;font-weight:700;">
+              <span style="display:flex;align-items:center;gap:6px;color:#2d7a36;"><span style="width:12px;height:12px;background:#2d7a36;display:inline-block;border-radius:3px;"></span> Moisture</span>
+              <span style="display:flex;align-items:center;gap:6px;color:#f5a623;"><span style="width:12px;height:12px;background:#f5a623;display:inline-block;border-radius:3px;"></span> Nitrogen</span>
+              <span style="display:flex;align-items:center;gap:6px;color:#4caf50;"><span style="width:12px;height:12px;background:#4caf50;display:inline-block;border-radius:3px;"></span> Potassium</span>
+            </div>
+          </div>
+          <div class="db-panel glass-card reveal" style="transition-delay:0.15s;">
+            <h3 class="db-panel-title">Active Field Alerts</h3>
+            <div class="alert-card warning">
+              <span class="alert-icon">⚠️</span>
+              <div class="alert-body">
+                <h4>Zone B-4 Moisture Warning</h4>
+                <p>Soil moisture dropped below 30%. Drip irrigation recommended.</p>
+              </div>
+            </div>
+            <div class="alert-card">
+              <span class="alert-icon">✓</span>
+              <div class="alert-body" style="color:#27ae60;">
+                <h4 style="color:#27ae60;">Zone C-1 Chemistry Ideal</h4>
+                <p>NPK ratios matched standard organic levels. Yield forecast: Excellent.</p>
+              </div>
+            </div>
+            <div style="text-align:center;margin-top:24px;">
+              <a href="./404.html" class="btn-outline" style="padding:10px 20px;font-size:0.85rem;border-color:var(--green-main);color:var(--green-main);">🔬 Open Telemetry Logs</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Crop table -->
+        <div class="db-row single">
+          <div class="db-panel glass-card reveal">
+            <h3 class="db-panel-title">Active Crop Cycle Tracking</h3>
+            <div class="db-table-wrap">
+              <table class="db-table">
+                <thead><tr><th>Field ID</th><th>Crop Variety</th><th>Sowing Date</th><th>Growth Stage</th><th>Health</th><th>Actions</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td><b>FLD-02</b></td><td>Basmati Rice (Heritage)</td><td>April 12, 2026</td>
+                    <td><span class="status-badge growing">Growing</span></td>
+                    <td><span style="color:#27ae60;font-weight:700;">94%</span></td>
+                    <td><a href="./404.html" class="btn-outline" style="padding:6px 12px;font-size:0.8rem;border-color:var(--green-main);color:var(--green-main);">Inspect</a></td>
+                  </tr>
+                  <tr>
+                    <td><b>FLD-05</b></td><td>Organic Cardamom Spices</td><td>March 02, 2026</td>
+                    <td><span class="status-badge harvested">Harvested</span></td>
+                    <td><span style="color:#27ae60;font-weight:700;">100%</span></td>
+                    <td><a href="./404.html" class="btn-outline" style="padding:6px 12px;font-size:0.8rem;border-color:var(--green-main);color:var(--green-main);">Log Delivery</a></td>
+                  </tr>
+                  <tr>
+                    <td><b>FLD-09</b></td><td>Amber Durum Wheat</td><td>May 24, 2026</td>
+                    <td><span class="status-badge seeding">Seeding</span></td>
+                    <td><span style="color:#f5a623;font-weight:700;">82%</span></td>
+                    <td><a href="./404.html" class="btn-outline" style="padding:6px 12px;font-size:0.8rem;border-color:var(--green-main);color:var(--green-main);">Inspect</a></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════ PAGE: Soil Sensors ════ -->
+      <section class="db-page" id="farmer-soil">
+        <div class="db-panel glass-card reveal">
+          <h3 class="db-panel-title">🧪 Soil Sensor Telemetry</h3>
+          <p>Real-time readings from your connected soil sensors across all active zones.</p>
+          <div class="db-metrics-grid" style="padding:0;margin-top:20px;">
+            <div class="db-metric-card glass-card">
+              <div class="db-metric-header"><span>Zone A pH</span><span>⚗️</span></div>
+              <div class="db-metric-val">6.4</div>
+              <div class="db-metric-sub">Slightly acidic — optimal</div>
+            </div>
+            <div class="db-metric-card glass-card">
+              <div class="db-metric-header"><span>Zone B NPK</span><span>🧬</span></div>
+              <div class="db-metric-val">42/28/35</div>
+              <div class="db-metric-sub">N / P / K ratio</div>
+            </div>
+            <div class="db-metric-card glass-card">
+              <div class="db-metric-header"><span>Zone C Moisture</span><span>💧</span></div>
+              <div class="db-metric-val">38.2%</div>
+              <div class="db-metric-sub">Relative humidity reading</div>
+            </div>
+          </div>
+          <div style="margin-top:20px;">
+            <a href="./404.html" class="btn-outline" style="padding:10px 20px;font-size:0.85rem;border-color:var(--green-main);color:var(--green-main);">🔬 Open Telemetry Logs</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════ PAGE: Crop Cycles ════ -->
+      <section class="db-page" id="farmer-crops">
+        <div class="db-panel glass-card reveal">
+          <h3 class="db-panel-title">🌾 Crop Cycle Management</h3>
+          <p>Track crop varieties, sowing schedules, and lifecycle stages across your farm.</p>
+          <div class="db-table-wrap" style="margin-top:16px;">
+            <table class="db-table">
+              <thead><tr><th>Crop</th><th>Variety</th><th>Stage</th><th>Next Action</th><th>Health</th></tr></thead>
+              <tbody>
+                <tr><td><b>Rice</b></td><td>Basmati Heritage</td><td><span class="status-badge growing">Growing</span></td><td>Fertilizer in 3 days</td><td><span style="color:#27ae60;font-weight:700;">94%</span></td></tr>
+                <tr><td><b>Wheat</b></td><td>Amber Durum</td><td><span class="status-badge seeding">Seeding</span></td><td>Irrigation schedule</td><td><span style="color:#27ae60;font-weight:700;">82%</span></td></tr>
+                <tr><td><b>Cardamom</b></td><td>Organic Spice</td><td><span class="status-badge harvested">Harvested</span></td><td>Log delivery</td><td><span style="color:#27ae60;font-weight:700;">100%</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════ PAGE: Farm Journal ════ -->
+      <section class="db-page" id="farmer-journal">
+        <div class="db-panel glass-card reveal">
+          <h3 class="db-panel-title">📰 Farm Journal &amp; Insights</h3>
+          <p>Weather notifications, market prices, and organic farming best practices.</p>
+          <div style="margin-top:16px;display:flex;flex-direction:column;gap:12px;">
+            <div class="glass-card" style="background:#fff;padding:16px;border-radius:12px;"><b>🌦 Weather Update:</b> Expected light rain in Zone B this Friday. Plan irrigation accordingly.</div>
+            <div class="glass-card" style="background:#fff;padding:16px;border-radius:12px;"><b>📈 Market Tip:</b> Organic rice prices up 5.2% this month. Good window for pre-harvest contracts.</div>
+            <div class="glass-card" style="background:#fff;padding:16px;border-radius:12px;"><b>🌱 Training:</b> Free webinar on organic composting techniques — June 10, 2026.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════ PAGE: Support ════ -->
+      <section class="db-page" id="farmer-support">
+        <div class="db-panel glass-card reveal">
+          <h3 class="db-panel-title">📞 Support &amp; Help Center</h3>
+          <p>Get help with sensor devices, app issues, or billing questions.</p>
+          <div style="margin-top:16px;display:flex;flex-direction:column;gap:12px;">
+            <div class="glass-card" style="background:#fff;padding:16px;border-radius:12px;"><b>📞 Call:</b> +91 98765 43210 (Mon–Sat, 6am–7pm)</div>
+            <div class="glass-card" style="background:#fff;padding:16px;border-radius:12px;"><b>✉️ Email:</b> hello@agroverde.farm</div>
+            <div class="glass-card" style="background:#fff;padding:16px;border-radius:12px;"><b>💬 Live Chat:</b> Average response time ~5 minutes</div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script src="./app.js"></script>
+  <script>
+    function dbSwitchPage(id) {
+      var page = document.getElementById(id);
+      if (!page) return;
+      document.querySelectorAll('.db-page').forEach(function(p){ p.classList.remove('active'); });
+      page.classList.add('active');
+      document.querySelectorAll('.db-menu-item').forEach(function(it){ it.classList.remove('active'); });
+      var activeItem = document.querySelector('.db-menu-item[data-target="' + id + '"]');
+      if (activeItem) activeItem.classList.add('active');
+      dbCloseSidebar();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+    function dbToggleSidebar() {
+      var sb = document.querySelector('.db-sidebar');
+      var ov = document.getElementById('sidebarOverlay');
+      var btn = document.getElementById('sidebarToggle');
+      if (!sb) return;
+      sb.classList.toggle('open');
+      if (ov) ov.classList.toggle('show');
+      if (btn) btn.textContent = sb.classList.contains('open') ? '✕' : '☰';
+    }
+    function dbCloseSidebar() {
+      var sb = document.querySelector('.db-sidebar');
+      var ov = document.getElementById('sidebarOverlay');
+      var btn = document.getElementById('sidebarToggle');
+      if (sb) sb.classList.remove('open');
+      if (ov) ov.classList.remove('show');
+      if (btn) btn.textContent = '☰';
+    }
+    document.addEventListener('DOMContentLoaded', function() {
+      var menuEl = document.querySelector('.db-menu');
+      if (menuEl) {
+        menuEl.addEventListener('click', function(e) {
+          var item = e.target.closest('.db-menu-item');
+          if (!item) return;
+          var targetId = item.getAttribute('data-target');
+          var logoutItem = item.classList.contains('db-menu-logout');
+          if (logoutItem) {
+            dbCloseSidebar();
+            window.location.href = './index.html';
+            return;
+          }
+          if (targetId) {
+            e.preventDefault();
+            dbSwitchPage(targetId);
+          }
+        });
+      }
+      var toggleBtn = document.getElementById('sidebarToggle');
+      if (toggleBtn) toggleBtn.addEventListener('click', function(e) { e.stopPropagation(); dbToggleSidebar(); });
+      var overlayEl = document.getElementById('sidebarOverlay');
+      if (overlayEl) overlayEl.addEventListener('click', function(e) { e.stopPropagation(); dbCloseSidebar(); });
+    });
+  </script>
+  <script src="./app.js"></script>
+    if (!__u.email) __u.email = 'farmer@agroverde.farm';
+    var uName = __u.email.split('@')[0];
+    var el;
+    el = document.getElementById('profileName');  if (el) el.textContent = uName;
+    el = document.getElementById('profileEmail'); if (el) el.textContent = __u.email;
+    el = document.getElementById('greetingName'); if (el) el.textContent = uName;
+
+    /* Canvas chart */
+    var canvas = document.getElementById('soilTelemetryChart');
+    if (canvas) {
+      var ctx = canvas.getContext('2d');
+      var dpi = window.devicePixelRatio || 1;
+      canvas.width  = canvas.offsetWidth  * dpi;
+      canvas.height = canvas.offsetHeight * dpi;
+      ctx.scale(dpi, dpi);
+      var W = canvas.offsetWidth, H = canvas.offsetHeight;
+      var pL=40, pR=20, pT=20, pB=40, cW=W-pL-pR, cH=H-pT-pB;
+      var labels=['W1','W2','W3','W4','W5','W6'];
+      var datasets=[[35,38,30,42,45,42],[55,60,50,58,62,59],[42,48,40,44,48,47]];
+      var colors=['#2d7a36','#f5a623','#4caf50'];
+      var steps=labels.length-1;
+      function gx(i){ return pL+(cW/steps)*i; }
+      function gy(v){ return pT+cH-(cH*(v/100)); }
+      ctx.clearRect(0,0,W,H);
+      ctx.strokeStyle='#e2e8f0'; ctx.lineWidth=1;
+      for(var g=0;g<=4;g++){
+        var yl=pT+(cH/4)*g;
+        ctx.beginPath(); ctx.moveTo(pL,yl); ctx.lineTo(W-pR,yl); ctx.stroke();
+        ctx.fillStyle='#718096'; ctx.font='10px sans-serif';
+        ctx.fillText(Math.round(100-25*g)+'%',pL-32,yl+4);
+      }
+      labels.forEach(function(l,i){ ctx.fillStyle='#718096'; ctx.font='10px sans-serif'; ctx.fillText(l,gx(i)-8,H-6); });
+      datasets.forEach(function(d,di){
+        ctx.beginPath(); ctx.moveTo(gx(0),gy(d[0]));
+        for(var k=1;k<d.length;k++) ctx.lineTo(gx(k),gy(d[k]));
+        ctx.strokeStyle=colors[di]; ctx.lineWidth=3; ctx.stroke();
+        d.forEach(function(v,k){
+          ctx.beginPath(); ctx.arc(gx(k),gy(v),5,0,Math.PI*2);
+          ctx.fillStyle=colors[di]; ctx.fill();
+          ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.stroke();
+        });
+      });
+    }
+  </script>
+
+</body>
+</html>
